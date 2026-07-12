@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+*.package
+quarantine/
+.DS_Store
