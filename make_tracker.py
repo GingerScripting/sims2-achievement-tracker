@@ -402,7 +402,10 @@ def anchor_info_tree(found_idx, bogus_yes_idx, bogus_no_idx, none_idx):
     a = Asm()
     emit_anchor_scan(a, found='report', notfound='none')
     a.label('report')
-    a.ins(OP_DIALOG, 'probe', 'probe', dialog_ops(found_idx))
+    a.ins(OP_DIALOG, 'crash', 'crash', dialog_ops(found_idx))
+    a.label('crash')
+    a.ins(0x0EEE, 'probe', 'probe', bytes(16))  # nonexistent tree -> error dumps locals
+
     a.label('probe')
     a.ins(0x0002, 'probe.f', RET_ERROR,
           expr_operands(0, 0xFFFF, EXPR_SET, OWNER_LOCAL, OWNER_LITERAL))
@@ -420,7 +423,7 @@ def anchor_info_tree(found_idx, bogus_yes_idx, bogus_no_idx, none_idx):
 
 
 TEST_STAGES = {
-    'pass': 'Token test: ALL OPERATIONS PASS on sim inventories, including '
+    'pass': '[T1] Token test: ALL OPERATIONS PASS on sim inventories, including '
             'the GUID filter. Safe to Initialize.',
     'add': 'Token test FAILED: add to my inventory returned false.',
     'count-op': 'Token test FAILED: count returned false.',
@@ -501,13 +504,13 @@ def build_plaque(resources, donor, key, group, guid, cat_name, items,
                     '', '', '', '', '', '', '']
     about_idx = len(dialog_strings)
     dialog_strings.append(
-        f'{cat_name}\r\rClick a category, then an item, to mark it done or '
+        f'[A1] {cat_name}\r\rClick a category, then an item, to mark it done or '
         'not done. Progress is stored on the anchor sim and shared across '
         'every household in this neighborhood. Run Initialize Tracker once '
         'per neighborhood (on the Achievement Tracker plaque) first.')
     noanchor_idx = len(dialog_strings)
     dialog_strings.append(
-        'No tracker anchor found in this neighborhood. Click Initialize '
+        '[X1] No tracker anchor found in this neighborhood. Click Initialize '
         'Tracker on the Achievement Tracker plaque with the sim who should '
         'keep the records.')
     rmfail_idx = len(dialog_strings)
@@ -534,7 +537,7 @@ def build_plaque(resources, donor, key, group, guid, cat_name, items,
 
     view_idx = len(dialog_strings)
     dialog_strings.append(
-        f'{cat_name}\r\rItems done (all trackers): $Local:2 of 149')
+        f'[V2] {cat_name}: progress count ran to completion.')
     view_ttas = len(ttas_strings)
     ttas_strings.append('View Progress')
     about_ttas = len(ttas_strings)
@@ -544,10 +547,10 @@ def build_plaque(resources, donor, key, group, guid, cat_name, items,
 
     if seed_ids:
         import_done_idx = len(dialog_strings)
-        dialog_strings.append(f'This sim is now the tracker anchor; '
+        dialog_strings.append(f'[I1] This sim is now the tracker anchor; '
                               f'{len(seed_ids)} spreadsheet items imported.')
         import_already_idx = len(dialog_strings)
-        dialog_strings.append('This neighborhood already has a tracker '
+        dialog_strings.append('[I2] This neighborhood already has a tracker '
                               'anchor; nothing to do.')
         stage_strs = {}
         for stage, text in TEST_STAGES.items():
@@ -563,16 +566,16 @@ def build_plaque(resources, donor, key, group, guid, cat_name, items,
                                              import_already_idx, addfail_idx))
         add(TYPE_BHAV, T_TEST, test_tree(stage_strs))
         ainfo_found = len(dialog_strings)
-        dialog_strings.append('Anchor found. Sim NID: $Local:4')
+        dialog_strings.append('[N2] Anchor candidate found - forcing a debug error to record which sim. Hit Reset; no harm done.')
         ainfo_byes = len(dialog_strings)
-        dialog_strings.append('Bogus-GUID probe on the anchor: FOUND — the '
+        dialog_strings.append('[N3] Bogus-GUID probe on the anchor: FOUND — the '
                               'anchor match is FALSE (find is not filtering '
                               'by GUID here).')
         ainfo_bno = len(dialog_strings)
-        dialog_strings.append('Bogus-GUID probe on the anchor: not found — '
+        dialog_strings.append('[N4] Bogus-GUID probe on the anchor: not found — '
                               'GUID filtering looks correct.')
         ainfo_none = len(dialog_strings)
-        dialog_strings.append('No anchor found in this neighborhood.')
+        dialog_strings.append('[N5] No anchor found in this neighborhood.')
         ainfo_ttas = len(ttas_strings)
         ttas_strings.append('Anchor Info')
         entries.append((T_AINFO, 0, ainfo_ttas - 1))
