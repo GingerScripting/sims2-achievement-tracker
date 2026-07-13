@@ -256,67 +256,60 @@ def load_items():
 # Register use: local0 = find iterator, local1 = count scratch,
 # local2 = view counter, local3 = loop guard, local4 = anchor NID.
 
-SCOPE_MY_PD, SCOPE_SO_PD = 0x12, 0x13   # my / stack-object person data
+SCOPE_MY_PD = 0x12                      # my person data
 NID_FIELD = 0x1F                        # person data field: neighbor id
 SCAN_CAP = 2000
 BOGUS_TEST_ID = 198  # registered OBJD, never added anywhere: GUID-filter probe
 
 expr_operands = expr_ops
 
-# ACR 'Setup Hood - Test' person-iteration boilerplate (verbatim operands):
-SCAN_SET2NEXT = bytes.fromhex('00000000008 50a00'.replace(' ', ''))
-SCAN_QUIRK = bytes.fromhex('001400070000080607')
-SCAN_CALL_ARGS = bytes.fromhex('010a00000a00000a00000a0000010000')
-SCAN_CALL_ARGS0 = bytes.fromhex('000a00000a00000a00000a0000010000')
-
 
 def item_guid(item_id: int) -> int:
     return GUID_BASE + item_id
 
 
-def me_inv(op, guid, **kw):
-    return inv_ops(op, guid, inv_type=0x03,
-                   owner_scope=SCOPE_MY_PD, owner_id=NID_FIELD, **kw)
-
-
-def anchor_inv(op, guid, **kw):
+# All inventory ops address a sim's inventory by NID held in local4
+# (ACR 'Tokens - Remove From Hood' idiom: owner scope 0x19, by value).
+def nid_inv(op, guid, **kw):
     return inv_ops(op, guid, inv_type=0x03,
                    owner_scope=OWNER_LOCAL, owner_id=4, **kw)
 
 
+def set_to_next_nid_ops():
+    """Set to Next (0x001F), enumeration 0x85 = neighbor id, target local4.
+    Operand layout per ACR: [0]*5, enum, scope, 0, id. Seed local4 := 0."""
+    return bytes([0, 0, 0, 0, 0, 0x85, OWNER_LOCAL, 0, 4])
+
+
+def emit_my_nid(a, nxt):
+    """local4 := my NID (person data 0x1F of the running sim)."""
+    a.ins(0x0002, nxt, RET_ERROR,
+          expr_operands(4, NID_FIELD, EXPR_SET, OWNER_LOCAL, SCOPE_MY_PD))
+
+
 def emit_anchor_scan(a, found, notfound):
-    """Scan hood sims for the anchor-token carrier; local4 := their NID.
-    Iteration/validity instructions mirror ACR's census loop."""
-    a.ins(0x0002, 'as.g', RET_ERROR,
+    """Walk hood neighbor ids (into local4) until one carries the anchor
+    token; on 'found', local4 holds the anchor NID."""
+    a.ins(0x0002, 'as.seed', RET_ERROR,
           expr_operands(3, 0, EXPR_SET, OWNER_LOCAL, OWNER_LITERAL))
-    a.label('as.g')
+    a.label('as.seed')
     a.ins(0x0002, 'as.next', RET_ERROR,
-          expr_operands(0, 0, EXPR_SET, 0x0A, OWNER_LITERAL))  # stackobjid := 0
+          expr_operands(4, 0, EXPR_SET, OWNER_LOCAL, OWNER_LITERAL))
     a.label('as.next')
-    a.ins(0x001F, 'as.cap', notfound, SCAN_SET2NEXT)
+    a.ins(0x001F, 'as.cap', notfound, set_to_next_nid_ops())
     a.label('as.cap')
     a.ins(0x0002, 'as.chk', RET_ERROR,
           expr_operands(3, 1, EXPR_ADD, OWNER_LOCAL, OWNER_LITERAL))
     a.label('as.chk')
-    a.ins(0x0002, notfound, 'as.quirk',
+    a.ins(0x0002, notfound, 'as.probe',
           expr_operands(3, SCAN_CAP, EXPR_EQ, OWNER_LOCAL, OWNER_LITERAL))
-    a.label('as.quirk')
-    a.ins(0x0002, 'as.npc', 'as.use', SCAN_QUIRK)
-    a.label('as.npc')
-    a.ins(0x0538, 'as.next', 'as.use', SCAN_CALL_ARGS)
-    a.label('as.use')
-    a.ins(0x01A9, 'as.probe', 'as.next', SCAN_CALL_ARGS0)
     a.label('as.probe')
     a.ins(0x0002, 'as.find', RET_ERROR,
           expr_operands(0, 0xFFFF, EXPR_SET, OWNER_LOCAL, OWNER_LITERAL))
     a.label('as.find')
-    a.ins(OP_INVENTORY, 'as.got', 'as.next',
-          inv_ops(INV_FIND, item_guid(ANCHOR_ID), inv_type=0x03,
-                  owner_scope=SCOPE_SO_PD, owner_id=NID_FIELD,
+    a.ins(OP_INVENTORY, found, 'as.next',
+          nid_inv(INV_FIND, item_guid(ANCHOR_ID),
                   sel_scope=OWNER_LOCAL, sel_id=0))
-    a.label('as.got')
-    a.ins(0x0002, found, RET_ERROR,
-          expr_operands(4, NID_FIELD, EXPR_SET, OWNER_LOCAL, SCOPE_SO_PD))
 
 
 def toggle_tree(name, item_id, done_str, notdone_str, noanchor_str,
@@ -329,14 +322,14 @@ def toggle_tree(name, item_id, done_str, notdone_str, noanchor_str,
           expr_operands(0, 0xFFFF, EXPR_SET, OWNER_LOCAL, OWNER_LITERAL))
     a.label('find')
     a.ins(OP_INVENTORY, 'rm', 'add',
-          anchor_inv(INV_FIND, g, sel_scope=OWNER_LOCAL, sel_id=0))
+          nid_inv(INV_FIND, g, sel_scope=OWNER_LOCAL, sel_id=0))
     a.label('rm')
     a.ins(OP_INVENTORY, 'noff', 'rmfail',
-          anchor_inv(INV_REMOVE, g, sel_scope=OWNER_LOCAL, sel_id=0))
+          nid_inv(INV_REMOVE, g, sel_scope=OWNER_LOCAL, sel_id=0))
     a.label('noff')
     a.ins(OP_DIALOG, RET_TRUE, RET_TRUE, dialog_ops(notdone_str))
     a.label('add')
-    a.ins(OP_INVENTORY, 'non', 'addfail', anchor_inv(INV_ADD, g))
+    a.ins(OP_INVENTORY, 'non', 'addfail', nid_inv(INV_ADD, g))
     a.label('non')
     a.ins(OP_DIALOG, RET_TRUE, RET_TRUE, dialog_ops(done_str))
     a.label('noanchor')
@@ -360,7 +353,7 @@ def view_tree(dialog_idx, all_item_ids, noanchor_str):
               expr_operands(0, 0xFFFF, EXPR_SET, OWNER_LOCAL, OWNER_LITERAL))
         a.label(f'f{n}')
         a.ins(OP_INVENTORY, f'c{n}', f'i{n + 1}',
-              anchor_inv(INV_FIND, item_guid(item_id),
+              nid_inv(INV_FIND, item_guid(item_id),
                          sel_scope=OWNER_LOCAL, sel_id=0))
         a.label(f'c{n}')
         a.ins(0x0002, f'i{n + 1}', RET_ERROR,
@@ -385,12 +378,14 @@ def import_tree(seed_ids, done_idx, already_idx, addfail_idx):
     a = Asm()
     emit_anchor_scan(a, found='already', notfound='mk')
     a.label('mk')
+    emit_my_nid(a, 'mk2')
+    a.label('mk2')
     a.ins(OP_INVENTORY, 's0', 'addfail',
-          me_inv(INV_ADD, item_guid(ANCHOR_ID)))
+          nid_inv(INV_ADD, item_guid(ANCHOR_ID)))
     for n, item_id in enumerate(seed_ids):
         a.label(f's{n}')
         a.ins(OP_INVENTORY, f's{n + 1}', 'addfail',
-              me_inv(INV_ADD, item_guid(item_id)))
+              nid_inv(INV_ADD, item_guid(item_id)))
     a.label(f's{len(seed_ids)}')
     a.ins(OP_DIALOG, RET_TRUE, RET_TRUE, dialog_ops(done_idx))
     a.label('already')
@@ -413,7 +408,7 @@ def anchor_info_tree(found_idx, bogus_yes_idx, bogus_no_idx, none_idx):
           expr_operands(0, 0xFFFF, EXPR_SET, OWNER_LOCAL, OWNER_LITERAL))
     a.label('probe.f')
     a.ins(OP_INVENTORY, 'byes', 'bno',
-          anchor_inv(INV_FIND, item_guid(BOGUS_TEST_ID),
+          nid_inv(INV_FIND, item_guid(BOGUS_TEST_ID),
                      sel_scope=OWNER_LOCAL, sel_id=0))
     a.label('byes')
     a.ins(OP_DIALOG, RET_TRUE, RET_TRUE, dialog_ops(bogus_yes_idx))
@@ -447,10 +442,12 @@ def test_tree(stage_strs):
     def fail(stage):
         return f'fail_{stage}'
 
-    a.ins(OP_INVENTORY, 'cnt', fail('add'), me_inv(INV_ADD, tg))
+    emit_my_nid(a, 't.add')
+    a.label('t.add')
+    a.ins(OP_INVENTORY, 'cnt', fail('add'), nid_inv(INV_ADD, tg))
     a.label('cnt')
     a.ins(OP_INVENTORY, 'cmp', fail('count-op'),
-          me_inv(INV_COUNT, tg, val_scope=OWNER_LOCAL, val_id=1))
+          nid_inv(INV_COUNT, tg, val_scope=OWNER_LOCAL, val_id=1))
     a.label('cmp')
     a.ins(0x0002, 'bogus', fail('count-zero'),
           expr_operands(1, 0, EXPR_GT, OWNER_LOCAL, OWNER_LITERAL))
@@ -459,23 +456,23 @@ def test_tree(stage_strs):
           expr_operands(0, 0xFFFF, EXPR_SET, OWNER_LOCAL, OWNER_LITERAL))
     a.label('bogus.f')
     a.ins(OP_INVENTORY, fail('findbogus'), 'find',
-          me_inv(INV_FIND, item_guid(BOGUS_TEST_ID),
-                 sel_scope=OWNER_LOCAL, sel_id=0))
+          nid_inv(INV_FIND, item_guid(BOGUS_TEST_ID),
+                  sel_scope=OWNER_LOCAL, sel_id=0))
     a.label('find')
     a.ins(0x0002, 'find.f', RET_ERROR,
           expr_operands(0, 0xFFFF, EXPR_SET, OWNER_LOCAL, OWNER_LITERAL))
     a.label('find.f')
     a.ins(OP_INVENTORY, 'rm', fail('find'),
-          me_inv(INV_FIND, tg, sel_scope=OWNER_LOCAL, sel_id=0))
+          nid_inv(INV_FIND, tg, sel_scope=OWNER_LOCAL, sel_id=0))
     a.label('rm')
     a.ins(OP_INVENTORY, 'gone', fail('remove'),
-          me_inv(INV_REMOVE, tg, sel_scope=OWNER_LOCAL, sel_id=0))
+          nid_inv(INV_REMOVE, tg, sel_scope=OWNER_LOCAL, sel_id=0))
     a.label('gone')
     a.ins(0x0002, 'gone.f', RET_ERROR,
           expr_operands(0, 0xFFFF, EXPR_SET, OWNER_LOCAL, OWNER_LITERAL))
     a.label('gone.f')
     a.ins(OP_INVENTORY, fail('gone'), 'pass',
-          me_inv(INV_FIND, tg, sel_scope=OWNER_LOCAL, sel_id=0))
+          nid_inv(INV_FIND, tg, sel_scope=OWNER_LOCAL, sel_id=0))
     a.label('pass')
     a.ins(OP_DIALOG, RET_TRUE, RET_TRUE, dialog_ops(stage_strs['pass']))
     for stage in TEST_STAGES:
