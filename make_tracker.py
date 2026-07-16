@@ -318,16 +318,34 @@ def toggle_tree(name, item_id, done_str, notdone_str, noanchor_str,
     a = Asm()
     emit_anchor_scan(a, found='go', notfound='noanchor')
     a.label('go')
+    # is it currently present?
     a.ins(0x0002, 'find', RET_ERROR,
           expr_operands(0, 0xFFFF, EXPR_SET, OWNER_LOCAL, OWNER_LITERAL))
     a.label('find')
-    a.ins(OP_INVENTORY, 'rm', 'add',
+    a.ins(OP_INVENTORY, 'rmloop', 'add',
           nid_inv(INV_FIND, g, sel_scope=OWNER_LOCAL, sel_id=0))
-    a.label('rm')
-    a.ins(OP_INVENTORY, 'noff', 'rmfail',
+    # present -> remove every copy (capped), then notify off
+    a.label('rmloop')
+    a.ins(0x0002, 'rm.g', RET_ERROR,
+          expr_operands(3, 0, EXPR_SET, OWNER_LOCAL, OWNER_LITERAL))
+    a.label('rm.g')
+    a.ins(0x0002, 'rm.find', RET_ERROR,
+          expr_operands(0, 0xFFFF, EXPR_SET, OWNER_LOCAL, OWNER_LITERAL))
+    a.label('rm.find')
+    a.ins(OP_INVENTORY, 'rm.do', 'noff',
+          nid_inv(INV_FIND, g, sel_scope=OWNER_LOCAL, sel_id=0))
+    a.label('rm.do')
+    a.ins(OP_INVENTORY, 'rm.step', 'rmfail',
           nid_inv(INV_REMOVE, g, sel_scope=OWNER_LOCAL, sel_id=0))
+    a.label('rm.step')
+    a.ins(0x0002, 'rm.cap', RET_ERROR,
+          expr_operands(3, 1, EXPR_ADD, OWNER_LOCAL, OWNER_LITERAL))
+    a.label('rm.cap')
+    a.ins(0x0002, 'noff', 'rm.find',
+          expr_operands(3, SCAN_CAP, EXPR_EQ, OWNER_LOCAL, OWNER_LITERAL))
     a.label('noff')
     a.ins(OP_DIALOG, RET_TRUE, RET_TRUE, dialog_ops(notdone_str))
+    # absent -> add once, notify on
     a.label('add')
     a.ins(OP_INVENTORY, 'non', 'addfail', nid_inv(INV_ADD, g))
     a.label('non')
