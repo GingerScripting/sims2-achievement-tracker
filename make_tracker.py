@@ -420,9 +420,7 @@ def anchor_info_tree(found_idx, bogus_yes_idx, bogus_no_idx, none_idx):
     a = Asm()
     emit_anchor_scan(a, found='report', notfound='none')
     a.label('report')
-    a.ins(OP_DIALOG, 'crash', 'crash', dialog_ops(found_idx))
-    a.label('crash')
-    a.ins(0x0EEE, 'probe', 'probe', bytes(16))  # nonexistent tree -> error dumps locals
+    a.ins(OP_DIALOG, 'probe', 'probe', dialog_ops(found_idx))
 
     a.label('probe')
     a.ins(0x0002, 'probe.f', RET_ERROR,
@@ -584,7 +582,7 @@ def build_plaque(resources, donor, key, group, guid, cat_name, items,
                                              import_already_idx, addfail_idx))
         add(TYPE_BHAV, T_TEST, test_tree(stage_strs))
         ainfo_found = len(dialog_strings)
-        dialog_strings.append('[N2] Anchor candidate found - forcing a debug error to record which sim. Hit Reset; no harm done.')
+        dialog_strings.append('[N2] Anchor found: this neighborhood has a tracker anchor sim.')
         ainfo_byes = len(dialog_strings)
         dialog_strings.append('[N3] Bogus-GUID probe on the anchor: FOUND — the '
                               'anchor match is FALSE (find is not filtering '
