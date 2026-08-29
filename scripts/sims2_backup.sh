@@ -3,11 +3,16 @@
 # Each run creates Backups/<timestamp>/ where unchanged files are hard links
 # into the previous snapshot (near-zero extra disk). Keeps the newest
 # $KEEP snapshots. Run manually or via org.gingerscripting.sims2backup.
+#
+# DEST_ROOT lives outside ~/Documents deliberately. A LaunchAgent has no TCC
+# access to Documents, so both this script and its destination were silently
+# unreadable there — the agent failed every run from 2026-07-12 onward with
+# 'can't open input file'. Override with SIMS2_BACKUP_DEST.
 
 set -euo pipefail
 
 SRC="$HOME/Library/Containers/com.aspyr.sims2.appstore/Data/Library/Application Support/Aspyr/The Sims 2/Neighborhoods"
-DEST_ROOT="$HOME/Documents/Sims 2 Backups"
+DEST_ROOT="${SIMS2_BACKUP_DEST:-$HOME/Library/Application Support/Sims2Backups/Backups}"
 KEEP=10
 LOG="$DEST_ROOT/backup.log"
 
