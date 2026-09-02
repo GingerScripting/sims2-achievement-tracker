@@ -68,8 +68,26 @@ PLAQUES = [  # (key, group, guid, catalog name)
 TOKEN_GROUP = 0x7FB3C004
 
 T_INIT, T_MAIN, T_VIEW, T_ABOUT, T_GUARD = 0x1000, 0x1001, 0x1002, 0x1003, 0x1004
-T_IMPORT, T_TEST, T_AINFO = 0x1005, 0x1006, 0x1007
+T_IMPORT, T_TEST, T_AINFO, T_MARK = 0x1005, 0x1006, 0x1007, 0x1008
 T_TOGGLE_BASE = 0x1010
+
+
+def shifted_ttab_entries(menu_items, mark_tree, header_idx, trailing_idx):
+    """Lay out TTAB entries for the game's observed pie-menu quirk (verified
+    in-game with MenuMapTest): the item shown at display slot p executes the
+    action of entry[p-1], and the physically-last entry blanks when clicked.
+    So a header entry absorbs slot 0, every real action sits one entry before
+    its label, and a trailing sacrifice entry keeps the last real label off
+    the final slot. menu_items = [(tree_id, label_ttas_idx), ...] in order."""
+    trees = [t for t, _ in menu_items]
+    labels = [l for _, l in menu_items]
+    m = len(menu_items)
+    out = [(trees[0], 0, header_idx)]
+    for i in range(1, m):
+        out.append((trees[i], 0, labels[i - 1]))
+    out.append((mark_tree, 0, labels[m - 1]))
+    out.append((mark_tree, 0, trailing_idx))
+    return out
 
 # --------------------------------------------------------------------------
 # Item data (categories keyed by exact CSV text; ids are 1-based, global)
@@ -420,9 +438,7 @@ def anchor_info_tree(found_idx, bogus_yes_idx, bogus_no_idx, none_idx):
     a = Asm()
     emit_anchor_scan(a, found='report', notfound='none')
     a.label('report')
-    a.ins(OP_DIALOG, 'crash', 'crash', dialog_ops(found_idx))
-    a.label('crash')
-    a.ins(0x0EEE, 'probe', 'probe', bytes(16))  # nonexistent tree -> error dumps locals
+    a.ins(OP_DIALOG, 'probe', 'probe', dialog_ops(found_idx))
 
     a.label('probe')
     a.ins(0x0002, 'probe.f', RET_ERROR,
@@ -538,7 +554,7 @@ def build_plaque(resources, donor, key, group, guid, cat_name, items,
     dialog_strings.append('Tracker error: adding the token to the anchor '
                           'sim failed. Nothing was changed.')
 
-    entries = []
+    menu_items = []   # (tree_id, label_ttas_idx) in display order
     trees = []
     for i, (item_id, cat, name, _done) in enumerate(items):
         done_idx = len(dialog_strings)
@@ -551,7 +567,7 @@ def build_plaque(resources, donor, key, group, guid, cat_name, items,
                                            done_idx, done_idx + 1,
                                            noanchor_idx, rmfail_idx,
                                            addfail_idx)))
-        entries.append((tree_id, 0, ttas_idx - 1))
+        menu_items.append((tree_id, ttas_idx))
 
     view_idx = len(dialog_strings)
     dialog_strings.append(
@@ -560,8 +576,8 @@ def build_plaque(resources, donor, key, group, guid, cat_name, items,
     ttas_strings.append('View Progress')
     about_ttas = len(ttas_strings)
     ttas_strings.append('About')
-    entries.append((T_VIEW, 0, view_ttas - 1))
-    entries.append((T_ABOUT, 0, about_ttas - 1))
+    menu_items.append((T_VIEW, view_ttas))
+    menu_items.append((T_ABOUT, about_ttas))
 
     if seed_ids:
         import_done_idx = len(dialog_strings)
@@ -578,13 +594,13 @@ def build_plaque(resources, donor, key, group, guid, cat_name, items,
         ttas_strings.append('Initialize Tracker')
         test_ttas = len(ttas_strings)
         ttas_strings.append('Test Token Store')
-        entries.append((T_IMPORT, 0, import_ttas - 1))
-        entries.append((T_TEST, 0, test_ttas - 1))
+        menu_items.append((T_IMPORT, import_ttas))
+        menu_items.append((T_TEST, test_ttas))
         add(TYPE_BHAV, T_IMPORT, import_tree(seed_ids, import_done_idx,
                                              import_already_idx, addfail_idx))
         add(TYPE_BHAV, T_TEST, test_tree(stage_strs))
         ainfo_found = len(dialog_strings)
-        dialog_strings.append('[N2] Anchor candidate found - forcing a debug error to record which sim. Hit Reset; no harm done.')
+        dialog_strings.append('[N2] Anchor found: this neighborhood has a tracker anchor sim.')
         ainfo_byes = len(dialog_strings)
         dialog_strings.append('[N3] Bogus-GUID probe on the anchor: FOUND — the '
                               'anchor match is FALSE (find is not filtering '
@@ -596,7 +612,7 @@ def build_plaque(resources, donor, key, group, guid, cat_name, items,
         dialog_strings.append('[N5] No anchor found in this neighborhood.')
         ainfo_ttas = len(ttas_strings)
         ttas_strings.append('Anchor Info')
-        entries.append((T_AINFO, 0, ainfo_ttas - 1))
+        menu_items.append((T_AINFO, ainfo_ttas))
         add(TYPE_BHAV, T_AINFO, anchor_info_tree(ainfo_found, ainfo_byes,
                                                  ainfo_bno, ainfo_none))
 
@@ -606,6 +622,12 @@ def build_plaque(resources, donor, key, group, guid, cat_name, items,
     add(TYPE_BHAV, T_GUARD, bhav('Guard - Always', [
         expr(1, 1, EXPR_EQ, OWNER_LITERAL, OWNER_LITERAL, t=RET_TRUE, f=RET_TRUE)
     ], argc=1))
+    mark_idx = len(dialog_strings)
+    dialog_strings.append(f'{cat_name}\r\rThis is the menu header. Pick a '
+                          'category below to check items off.')
+    add(TYPE_BHAV, T_MARK, bhav('Interaction - Header', [
+        instr(OP_DIALOG, RET_TRUE, RET_TRUE, dialog_ops(mark_idx))
+    ], argc=1))
     add(TYPE_BHAV, T_VIEW, view_tree(view_idx, all_item_ids, noanchor_idx))
     add(TYPE_BHAV, T_ABOUT, bhav('Interaction - About', [
         instr(OP_DIALOG, RET_TRUE, RET_TRUE, dialog_ops(about_idx))
@@ -613,6 +635,11 @@ def build_plaque(resources, donor, key, group, guid, cat_name, items,
     for tree_id, data in trees:
         add(TYPE_BHAV, tree_id, data)
 
+    header_idx = len(ttas_strings)
+    ttas_strings.append(f'= {cat_name} =')
+    trailing_idx = len(ttas_strings)
+    ttas_strings.append('= = =')
+    entries = shifted_ttab_entries(menu_items, T_MARK, header_idx, trailing_idx)
     add(TYPE_TTAB, 1, ttab(TTAB_TEMPLATE, entries))
     add(TYPE_TTAS, 1, str_resource('Pie Menu Strings', ttas_strings))
     add(TYPE_STR, 0x12D, str_resource('Dialog prim string set', dialog_strings))
